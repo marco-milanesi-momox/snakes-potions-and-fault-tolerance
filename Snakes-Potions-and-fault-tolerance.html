@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Snakes, Potions and Fault Tolerance</title>
+<meta name="author" content="Marco Milanesi"/>
+<style type="text/css">
+.underline { text-decoration: underline; }
+</style>
+<link rel="stylesheet" href="./reveal.js/dist/reveal.css"/>
+
+<link rel="stylesheet" href="./reveal.js/dist/theme/black.css" id="theme"/>
+<link rel="stylesheet" href="./reveal.js/plugin/highlight/zenburn.css"/>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+<section id="sec-title-slide">
+<h1 class="title">Snakes, Potions and Fault Tolerance</h1><h2 class="author">Marco Milanesi</h2>
+<aside class="notes">
+<p>
+Good afternoon everyone,
+</p>
+
+<p>
+Today I’ll briefly introduce the BEAM and Elixir to set the context for the talk that follows.
+</p>
+
+<p>
+The BEAM is the virtual machine behind Erlang, built for highly concurrent, fault-tolerant, distributed systems. Elixir runs on the BEAM, combining that robustness with a modern syntax and strong developer experience.
+</p>
+
+<p>
+The upcoming talk will give you a glimpse into Elixir and the BEAM, and outline some paradigm differences between Python and Elixir — not as a comparison, but to highlight different ways of thinking about building software.
+</p>
+
+<p>
+Let’s get started.
+</p>
+
+</aside>
+</section>
+<style>
+
+/* Global typography */
+.reveal {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 30px;
+}
+
+.reveal h1, .reveal h2, .reveal h3 {
+  letter-spacing: 0.5px;
+  text-transform: none;
+}
+
+.reveal strong {
+  color: #2a9d8f;
+}
+
+/* Better spacing */
+.reveal section {
+  padding-top: 40px;
+}
+
+/* Beautiful blockquotes */
+.reveal blockquote {
+  border-left: 4px solid #2a9d8f;
+  padding-left: 1em;
+  opacity: 0.85;
+  font-style: italic;
+}
+
+/* Subtle glow boxes */
+.soft-box {
+  padding: 1.5em;
+  border-radius: 14px;
+  box-shadow: 0 10px 40px rgba(0,0,0,0.35);
+}
+
+/* Supervisor diagram styling */
+.supervisor {
+  background:#264653;
+}
+
+.worker {
+  background:#2a9d8f;
+}
+
+/* Make fragments smoother */
+.reveal .fragment {
+  transition: all 0.4s ease;
+}
+
+
+/* Diagram container */
+.supervision-diagram {
+  margin-top: 2em;
+  text-align: center;
+}
+
+/* Node base */
+.node {
+  padding: 1em 2em;
+  border-radius: 14px;
+  font-weight: 600;
+  display: inline-block;
+  min-width: 140px;
+}
+
+/* Supervisor style */
+.supervisor-node {
+  background: #264653;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.4);
+}
+
+/* Worker normal */
+.worker-node {
+  background: #2a9d8f;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.4);
+}
+
+/* Worker crashed */
+.worker-crashed {
+  background: #b00020;
+  box-shadow: 0 0 25px rgba(255,0,0,0.6);
+}
+
+/* Restart animation */
+@keyframes restartFlash {
+  0%   { transform: scale(1); background:#b00020; }
+  50%  { transform: scale(1.1); background:#f4a261; }
+  100% { transform: scale(1); background:#2a9d8f; }
+}
+
+.worker-restart {
+  animation: restartFlash 1.2s ease forwards;
+}
+
+/* Arrow */
+.arrow {
+  font-size: 2em;
+  margin: 0.3em 0;
+  opacity: 0.7;
+}
+
+.worker-row {
+  display: flex;
+  justify-content: center;
+  gap: 2em;
+  margin-top: 1em;
+}
+
+.reveal pre.bigcode code {
+  font-size: 1.6em;
+}
+
+</style>
+<section>
+<section id="slide-org0ad267e">
+<h2 id="org0ad267e">What if crashing wasn’t a bug, but a feature?</h2>
+<div style="margin-top:2em; font-size:2.4em; text-align:center;">
+  🐍 🧪
+</div>
+
+<aside class="notes">
+<p>
+When people first hear this idea — “What if crashing wasn’t a bug, but a feature?” — it sounds reckless.
+</p>
+
+<p>
+In most ecosystems like Java, Python, or JavaScript, a crash is something you avoid at all costs. We write defensive code everywhere: null checks, try/catch blocks, complex conditionals — all to prevent the program from dying.
+</p>
+
+<p>
+But in Elixir, running on the BEAM (the Erlang VM), crashing is part of the design philosophy.
+</p>
+
+</aside>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-orge754252">
+<h2 id="orge754252">🔥</h2>
+
+
+<div class="soft-box" style="flex:1; background:#2d1e2f;">
+  <img src="car-crash.webp"
+</div>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-org9e814eb">
+<h2 id="org9e814eb"></h2>
+
+
+<div class="soft-box" style="flex:1; background:#2d1e2f;">
+  <img src="ferrari.png"
+</div>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-orgf147fec">
+<h2 id="orgf147fec">But why are we here?</h2>
+<div style="display:flex; gap:2em; margin-top:1em;">
+
+<div class="soft-box" style="flex:1; background:#2d1e2f;">
+  <h4>We love Python because:</h4>
+  <ul>
+    <li>Readability</li>
+    <li>Ecosystem</li>
+    <li>Productivity</li>
+  </ul>
+</div>
+
+<aside class="notes">
+<p>
+
+</p>
+
+<p>
+Before we go further, let’s be clear: we love Python.
+</p>
+
+<p>
+We love it because it’s incredibly readable — the syntax is clean, expressive, and easy to understand, even for beginners.
+</p>
+
+<p>
+We love the ecosystem — from web development to data science to AI, the libraries and community support are massive.
+</p>
+
+<p>
+And we love the productivity — you can move fast, prototype quickly, and ship real value with very little boilerplate.
+</p>
+
+<p>
+Python is popular for good reasons.
+</p>
+
+</aside>
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-orgf23066f">
+<h2 id="orgf23066f">But in production we hit</h2>
+<div style="display:flex; gap:2em; margin-top:1em;">
+
+<div class="soft-box" style="flex:1; background:#2d1e2f;">
+  <ul>
+    <li>Concurrency headaches (GIL, threads vs async)</li>
+    <li>Complex error handling</li>
+    <li>One exception → the whole service sad 😿</li>
+  </ul>
+  <div class="soft-box" style="
+    margin-top:2em;
+    background: linear-gradient(135deg, #2b2d42, #1f2233);
+    text-align:center;
+    font-size:1.3em;">
+    <strong>Elixir and the BEAM come from a very different mental model.</strong><br/>
+
+    <span style="opacity:0.7;">The BEAM is the cauldron.</span>
+  </div>
+</div>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-org5801b02">
+<h2 id="org5801b02">Elixir in a snap</h2>
+<blockquote>
+<ul>
+<li>Functional language</li>
+<li>Runs on the <b>BEAM VM</b></li>
+<li>Immutable data</li>
+<li>Actor-based concurrency</li>
+<li>Built for <b>distributed, fault-tolerant systems</b></li>
+
+</ul>
+</blockquote>
+
+<aside class="notes">
+<p>
+Elixir is a functional language, which means we focus on pure functions and predictable behavior.
+</p>
+
+<p>
+It runs on the BEAM, the same virtual machine that powers Erlang — designed for massive concurrency and reliability.
+</p>
+
+<p>
+Data is immutable, so instead of changing state, we create new versions. That eliminates a whole class of bugs.
+</p>
+
+<p>
+Concurrency is actor-based — lightweight processes that don’t share memory and communicate by sending messages.
+</p>
+
+<p>
+And from day one, it was built for distributed, fault-tolerant systems — not as an add-on, but as a core design goal.
+</p>
+
+</aside>
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-org5f05d99">
+<h2 id="org5f05d99">Why the BEAM matters more than Elixir</h2>
+<ul>
+<li>Elixir is a language (one of many running on the VM)</li>
+
+<li>The <b>BEAM</b> gives you:
+<ul>
+<li>Lightweight processes</li>
+<li>Message passing</li>
+<li>Preemptive scheduling</li>
+<li>Fault isolation</li>
+
+</ul></li>
+
+</ul>
+
+<div class="soft-box" style="
+  margin-top:2em;
+  background: linear-gradient(135deg, #2b2d42, #1f2233);
+  text-align:center;
+  font-size:1.3em;">
+  <strong>Elixir is the potion.</strong><br/>
+  <span style="opacity:0.7;">The BEAM is the cauldron.</span>
+</div>
+
+<aside class="notes">
+<p>
+Elixir is just the language — one of several that run on the BEAM.
+</p>
+
+<p>
+The real superpower comes from the BEAM itself.
+</p>
+
+<p>
+It gives you lightweight processes.
+</p>
+
+<p>
+Processes communicate through message passing, not shared memory.
+</p>
+
+<p>
+It uses preemptive scheduling, so no single process can block the system.
+</p>
+
+<p>
+And most importantly, it provides fault isolation — if one process crashes, it doesn’t bring everything else down.
+</p>
+
+</aside>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-org15f8c21">
+<h2 id="org15f8c21">BEAM concurrency model</h2>
+<ul>
+<li>Millions of <b>lightweight processes</b></li>
+<li>Each process:
+<ul>
+<li>Has its own memory</li>
+<li>Can’t corrupt others</li>
+<li>Communicates via messages</li>
+
+</ul></li>
+<li>No shared state</li>
+<li>Scheduler is VM-managed</li>
+
+</ul>
+
+<blockquote>
+<p>
+Processes are closer to Python objects than OS processes.
+</p>
+</blockquote>
+
+<aside class="notes">
+<p>
+On the BEAM, you can run millions of lightweight processes.
+</p>
+
+<p>
+Each process has its own private memory — no shared state.
+</p>
+
+<p>
+That means one process can’t corrupt another.
+</p>
+
+<p>
+They communicate only through message passing, which keeps boundaries clear and predictable.
+</p>
+
+<p>
+And importantly, scheduling is managed by the VM, not the OS — so concurrency is efficient and balanced automatically.
+</p>
+
+</aside>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-org11a6faa">
+<h2 id="org11a6faa">Mental model shift</h2>
+<div style="display:flex; gap:2em; margin-top:1em;">
+  <div class="soft-box" style="flex:1; background:#2d1e2f;">
+    <h3>Python mindset</h3>
+    <ul>
+      <li>Protect shared state</li>
+      <li>Avoid crashes</li>
+      <li>Catch everything</li>
+    </ul>
+  </div>
+
+  <div class="soft-box" style="flex:1; background:#1e2f2d;">
+    <h3>BEAM mindset</h3>
+    <ul>
+      <li>Isolate state</li>
+      <li>Let it crash</li>
+      <li>Supervise & recover</li>
+      <li>k8s-like for applications</li>
+    </ul>
+  </div>
+</div>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-org638a97c">
+<h2 id="org638a97c">What “Let it crash” actually means</h2>
+
+<div style="display:flex; gap:2em; margin-top:1em;">
+
+<div class="soft-box" style="flex:1; background:#2d1e2f;">
+  <ul>
+    <li>Crashes are *localized*</li>
+    <li>Failure is expected</li>
+    <li>Recovery is automated</li>
+    <li>Complexity moves from code to architecture</li>
+  </ul>
+</div>
+
+<aside class="notes">
+<p>
+
+</p>
+
+<p>
+In the BEAM, crashes are localized — when a process fails, it fails alone.
+</p>
+
+<p>
+Failure isn’t exceptional; it’s expected.
+</p>
+
+<p>
+Recovery is automated through supervisors that restart processes when they crash.
+</p>
+
+<p>
+So instead of writing defensive code everywhere, the complexity moves out of individual functions and into the system architecture — where it’s structured and manageable.
+</p>
+
+</aside>
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-org7659382">
+<h2 id="org7659382">Supervision trees</h2>
+<ul>
+<li>Processes are supervised</li>
+<li>Supervisors:
+<ul>
+<li>Restart children</li>
+<li>Escalate failures</li>
+<li>Define recovery strategies</li>
+
+</ul></li>
+
+</ul>
+
+<hr />
+
+<aside class="notes">
+<p>
+In Elixir, processes don’t run alone — they’re supervised.
+</p>
+
+<p>
+Supervisors monitor their child processes.
+</p>
+
+<p>
+If a child crashes, the supervisor can restart it automatically.
+</p>
+
+<p>
+If failures keep happening, the supervisor can escalate the issue up the supervision tree.
+</p>
+
+<p>
+And you can define different recovery strategies — deciding exactly how the system should respond to failure.
+</p>
+
+</aside>
+</section>
+</section>
+<section>
+<section id="slide-org2ae4081">
+<h2 id="org2ae4081">Supervision trees</h2>
+
+<section>
+
+<div class="supervision-diagram">
+
+  <!-- Supervisor -->
+
+  <div class="node supervisor-node" data-fragment-index="0">
+    Supervisor<br/>
+
+      <div class="fragment crash-overlay" data-fragment-index="1">
+      ♻️ Restarting Worker...
+      </div>
+  </div>
+
+  <div class="arrow">↓</div>
+
+  <div class="worker-row">
+
+    <div class="node worker-node">
+      Worker A
+    </div>
+
+    <!-- Worker B with state transitions -->
+    <div class="node worker-node">
+      Worker B
+
+      <!-- Crash appears first -->
+      <div class="fragment crash-overlay" data-fragment-index="0">
+        💥 Crashed
+      </div>
+
+      <!-- Recovery appears second -->
+      <div class="fragment recover-overlay" data-fragment-index="1">
+        ✅ Restarted
+      </div>
+
+    </div>
+
+    <div class="node worker-node">
+      Worker C
+    </div>
+
+  </div>
+
+</div>
+</section>
+
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-orgadc8d48">
+<h2 id="orgadc8d48">Why this scales in real systems</h2>
+<ul>
+<li>Origins in telco by Ericsson</li>
+<li>Designed for always-on systems</li>
+<li>Used by:
+<ul>
+<li>WhatsApp</li>
+<li>Discord</li>
+<li>CISCO</li>
+<li>Ericsson</li>
+<li>Others at massive scale</li>
+
+</ul></li>
+
+</ul>
+
+<blockquote>
+<p>
+The BEAM assumes your system <b>will</b> fail.
+</p>
+</blockquote>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-org440155c">
+<h2 id="org440155c">A bit of Elixir for Python devs</h2>
+<p>
+Familiar ideas:
+</p>
+
+<ul>
+<li>Pipelines → like method chaining, unix pipes</li>
+<li>Pattern matching → smarter unpacking</li>
+<li>Explicit data flow (only modules and functions)</li>
+
+</ul>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-orge11597e">
+<h2 id="orge11597e">Pipelines</h2>
+<div class="org-src-container">
+
+<pre><code class="elixir" data-id="org-src-container" data-line-numbers>"  hello world  "
+|&gt; String.trim()
+|&gt; String.upcase()
+|&gt; String.replace("WORLD", "ELIXIR")
+</code></pre>
+</div>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-org909888e">
+<h2 id="org909888e">Pattern matching</h2>
+<div class="org-src-container">
+
+<pre><code class="elixir" data-id="org-src-container" data-line-numbers>defmodule ApiHandler do
+  # Successful 200 response
+  def handle_response({:ok, %{status: 200, body: body}}) do
+    {:success, body}
+  end
+
+  # 404 response
+  def handle_response({:ok, %{status: 404}}) do
+    {:error, :not_found}
+  end
+
+  # Timeout error
+  def handle_response({:error, :timeout}) do
+    {:retry, :timeout}
+  end
+
+  # Catch-all error
+  def handle_response({:error, reason}) do
+    {:error, reason}
+  end
+end
+
+</code></pre>
+</div>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-orge669609">
+<h2 id="orge669609">Ecosystem &amp; tooling</h2>
+<ul>
+<li>Mix — build tool</li>
+<li>Hex — packages</li>
+<li>Phoenix — web framework</li>
+<li>Built-in observability</li>
+<li>Live system introspection</li>
+<li>Hot-Code loading</li>
+
+</ul>
+
+<blockquote>
+<p>
+You spend less time wiring, more time modeling.
+</p>
+</blockquote>
+
+<aside class="notes">
+<p>
+The Elixir ecosystem is batteries-included.
+</p>
+
+<p>
+Mix is the built-in build tool — for compiling, testing, formatting, and managing projects/taskS.
+</p>
+
+<p>
+Hex handles packages and dependencies.
+</p>
+
+<p>
+Phoenix is the web framework — fast, real-time, and built for concurrency.
+</p>
+
+<p>
+You also get built-in observability and live system introspection — you can inspect a running system in production.
+</p>
+
+<p>
+And even hot-code loading, meaning you can upgrade code without stopping the system.
+</p>
+
+</aside>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-orgb915466">
+<h2 id="orgb915466">What the demo will show</h2>
+<div style="display:flex; gap:2em; margin-top:1em;">
+
+<div class="soft-box" style="flex:1; background:#2d1e2f;">
+  <ul>
+    <li>A small app</li>
+    <li>Concurrent processes (via Phoenix live view)</li>
+    <li> An intentional crash</li>
+    <li>Automatic recovery</li>
+    <li>No special retry code</li>
+  </ul>
+  <div class="soft-box" style="
+    margin-top:2em;
+    background: linear-gradient(135deg, #2b2d42, #1f2233);
+    text-align:center;
+    font-size:1.3em;">
+    <strong>Watch how failure behaves.</strong><br/>
+    <span style="opacity:0.7;"></span>
+  </div>
+</div>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-org568f263">
+<h2 id="org568f263"></h2>
+<div class="org-src-container">
+
+<pre><code class="elixir" data-id="org-src-container" data-line-numbers>defmodule BikeDashboard.ChatHistory do
+  @table :chat_history
+
+  use GenServer
+
+  require Logger
+
+  def start_link(_) do
+    GenServer.start_link(__MODULE__, %{}, name: __MODULE__)
+  end
+
+  def init(_state) do
+    :ets.new(@table, [:named_table, :public, :ordered_set, read_concurrency: true])
+    Logger.info("ChatHistory GenServer started and ETS table created")
+    {:ok, %{}}
+  end
+
+  def table, do: @table
+
+  def add_message(message) do
+    :ets.insert(@table, {System.system_time(:millisecond), message})
+  end
+
+  def all_messages do
+    :ets.tab2list(@table)
+    |&gt; Enum.sort_by(fn {ts, _msg} -&gt; ts end)
+    |&gt; Enum.map(fn {_ts, msg} -&gt; msg end)
+  end
+end
+</code></pre>
+</div>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-orgd2c4a61">
+<h2 id="orgd2c4a61">What to notice</h2>
+<ul>
+<li>No locks</li>
+<li>No shared state</li>
+<li>No try/except everywhere</li>
+<li>System stays alive</li>
+
+</ul>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-org618a4cb">
+<h2 id="org618a4cb">When Elixir / BEAM shines</h2>
+<div class="soft-box" style="flex:1; background:#2d1e2f;">
+  <img src="shiva-small.png"
+</div>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-orgca74ffc">
+<h2 id="orgca74ffc"></h2>
+<p>
+Great fit for:
+</p>
+
+<ul>
+<li>High concurrency</li>
+<li>Long-running services</li>
+<li>Distributed systems</li>
+<li>Real-time applications</li>
+
+</ul>
+
+<p>
+Not ideal for:
+</p>
+
+<ul>
+<li>Heavy numerical computing (but can be done using NIFs)</li>
+<li>One-off scripts</li>
+
+</ul>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-orgd2038a8">
+<h2 id="orgd2038a8">Takeaways</h2>
+<ul>
+<li>Elixir is different <b>by design</b></li>
+<li>The BEAM changes how you think about failure</li>
+<li>Fault tolerance can be <i>structural</i>, not defensive</li>
+<li>You don’t have to abandon Python
+→ just expand your toolbox and mindset</li>
+
+</ul>
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-orga609540">
+<h2 id="orga609540">End of the talk! ⏱️</h2>
+<div style="margin-top:2em; text-align:center;">
+  <div class="soft-box fragment" style="
+    margin-top:2em;
+    background: linear-gradient(135deg, #2b2d42, #1f2233);
+    text-align:center;
+    font-size:1.3em;">
+    Questions?🏖️🍹
+  </div>
+</div>
+
+
+<hr />
+</section>
+</section>
+<section>
+<section id="slide-orgb5b6e99">
+<h2 id="orgb5b6e99">Thank You</h2>
+<div style="height:70vh; display:flex; flex-direction:column; justify-content:space-between;">
+
+  <!-- Main Message -->
+  <div style="text-align:center; margin-top:2em;">
+    <div style="margin-top:1.2em; opacity:0.6;">
+      🐍 → 🧪 → 💥 → ♻️
+    </div>
+  </div>
+
+  <!-- Footer Contact Info -->
+  <div style="
+      text-align:center;
+      padding-top:1.5em;
+      padding-bottom:1em;
+      font-size:0.8em;
+      opacity:0.65;
+      border-top:1px solid rgba(255,255,255,0.15);
+  ">
+      <div class="soft-box" style="flex:1; background:#2d1e2f;">
+        <ul style="list-style-type: none;">
+          <li>GitHub: <strong>https://github.com/kpanic/bike_dashboard</strong></li>
+          <li>Demo: <strong>https://bike-dashboard.onrender.com/</strong></li>
+        </ul>
+      </div>
+  </div>
+
+</div>
+</section>
+</section>
+</div>
+</div>
+<script src="./reveal.js/dist/reveal.js"></script>
+<script src="./reveal.js/plugin/highlight/highlight.js"></script>
+<script src="./reveal.js/plugin/notes/notes.js"></script>
+<script>
+// Full list of configuration options available here:
+// https://github.com/hakimel/reveal.js#configuration
+Reveal.initialize({
+
+controls: true,
+progress: true,
+history: false,
+center: true,
+slideNumber: 'c',
+rollingLinks: false,
+keyboard: true,
+mouseWheel: false,
+fragmentInURL: false,
+hashOneBasedIndex: false,
+pdfSeparateFragments: true,
+overview: true,
+
+transition: 'convex',
+transitionSpeed: 'default',
+
+// Plugins with reveal.js 4.x
+plugins: [ RevealHighlight, RevealNotes ],
+
+// Optional libraries used to extend reveal.js
+dependencies: [
+]
+
+});
+</script>
+</body>
+</html>
